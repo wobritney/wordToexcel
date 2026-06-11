@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Word多级标题提取工具</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+        }
+        .container { max-width: 1200px; margin: 0 auto; padding: 40px 20px; }
+        .header { text-align: center; margin-bottom: 40px; color: white; }
+        .header h1 { font-size: 2.5rem; margin-bottom: 10px; text-shadow: 2px 2px 4px rgba(0,0,0,0.2); }
+        .header p { font-size: 1.1rem; opacity: 0.9; }
+        .card {
+            background: white; border-radius: 16px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.15);
+            padding: 30px; margin-bottom: 30px;
+        }
+        .upload-area {
+            border: 3px dashed #ddd; border-radius: 12px;
+            padding: 40px; text-align: center; cursor: pointer;
+            transition: all 0.3s ease; background: #fafafa;
+        }
+        .upload-area:hover { border-color: #667eea; background: #f0f4ff; }
+        .upload-area.dragover { border-color: #667eea; background: #e8edff; transform: scale(1.02); }
+        .upload-icon { font-size: 48px; margin-bottom: 20px; }
+        .upload-text { font-size: 1.2rem; color: #333; margin-bottom: 10px; }
+        .upload-hint { color: #666; font-size: 0.9rem; }
+        input[type="file"] { display: none; }
+        .btn {
+            display: inline-block; padding: 12px 30px; border: none; border-radius: 8px;
+            font-size: 1rem; font-weight: 600; cursor: pointer;
+            transition: all 0.3s ease; text-decoration: none; text-align: center;
+        }
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white;
+        }
+        .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 5px 20px rgba(102,126,234,0.4); }
+        .btn-secondary { background: #f0f0f0; color: #333; }
+        .btn-secondary:hover { background: #e0e0e0; }
+        .btn:disabled { opacity: 0.6; cursor: not-allowed; transform: none !important; }
+        .progress-bar {
+            width: 100%; height: 8px; background: #eee;
+            border-radius: 4px; overflow: hidden; margin-top: 20px;
+        }
+        .progress-bar-fill {
+            height: 100%; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border-radius: 4px; transition: width 0.3s ease;
+        }
+        .result-section { display: none; }
+        .result-section.show { display: block; }
+        .section-title {
+            font-size: 1.3rem; margin-bottom: 20px; color: #333;
+            padding-bottom: 10px; border-bottom: 2px solid #eee;
+        }
+        .table-container { overflow-x: auto; max-height: 400px; overflow-y: auto; }
+        table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+        th, td { padding: 12px 15px; text-align: left; border-bottom: 1px solid #eee; }
+        th {
+            background: #f8f9fa; font-weight: 600; color: #333;
+            position: sticky; top: 0; z-index: 1;
+        }
+        tr:hover { background: #f8f9fa; }
+        .error-message {
+            background: #fff5f5; border: 1px solid #ffccc7;
+            border-radius: 8px; padding: 15px; color: #c53030; margin-bottom: 20px;
+        }
+        .success-message {
+            background: #f0fff4; border: 1px solid #9ae6b4;
+            border-radius: 8px; padding: 15px; color: #22543d; margin-bottom: 20px;
+        }
+        .tree-view { max-height: 300px; overflow-y: auto; padding-left: 20px; }
+        .tree-item { margin: 8px 0; }
+        .tree-title {
+            font-weight: 600; color: #333; padding: 5px 10px;
+            background: #f0f4ff; border-radius: 4px; display: inline-block;
+        }
+        .tree-content {
+            color: #666; font-size: 0.9rem; margin-top: 5px;
+            border-left: 3px solid #ddd; padding-left: 15px; white-space: pre-wrap;
+        }
+        .tree-children { padding-left: 20px; border-left: 2px solid #ddd; }
+        .action-buttons { margin-top: 20px; display: flex; gap: 15px; flex-wrap: wrap; }
+        .empty-state { text-align: center; padding: 40px; color: #999; }
+        @media (max-width: 768px) {
+            .header h1 { font-size: 1.8rem; }
+            .card { padding: 20px; }
+            .upload-area { padding: 25px; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>📄 Word多级标题提取工具</h1>
+            <p>上传Word文档，自动提取多级标题内容并导出为Excel表格</p>
+        </div>
+
+        <div class="card">
+            <div class="upload-area" id="uploadArea">
+                <input type="file" id="fileInput" accept=".docx">
+                <div class="upload-icon">📁</div>
+                <div class="upload-text" id="uploadText">点击或拖拽上传Word文档</div>
+                <div class="upload-hint">支持 .docx 格式</div>
+            </div>
+
+            <div class="action-buttons" id="actionButtons" style="display:none;">
+                <button class="btn btn-primary" id="parseBtn" onclick="parseDocument()">解析文档</button>
+                <button class="btn btn-primary" id="directExportBtn" onclick="parseAndExport()">直接导出Excel</button>
+                <button class="btn btn-secondary" onclick="resetAll()">重新选择</button>
+            </div>
+
+            <div class="progress-bar" id="progressBar" style="display:none;">
+                <div class="progress-bar-fill" id="progressFill" style="width:0%"></div>
+            </div>
+        </div>
+
+        <div id="errorBox" class="error-message" style="display:none;"></div>
+        <div id="successBox" class="success-message" style="display:none;"></div>
+
+        <div class="card result-section" id="resultSection">
+            <h2 class="section-title">📊 解析结果预览</h2>
+            <div class="table-container" id="tableContainer"></div>
+            <div class="action-buttons">
+                <button class="btn btn-primary" id="exportBtn" onclick="exportToExcel()" style="display:none;">导出为Excel</button>
+            </div>
+        </div>
+
+        <div class="card result-section" id="treeSection">
+            <h2 class="section-title">🌲 标题树形结构</h2>
+            <div class="tree-view" id="treeView"></div>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = window.location.origin + '/api/WordToExcel';
+        let selectedFile = null;
+        let parsedData = null;
+
+        const uploadArea = document.getElementById('uploadArea');
+        const fileInput = document.getElementById('fileInput');
+        const uploadText = document.getElementById('uploadText');
+
+        uploadArea.addEventListener('click', () => fileInput.click());
+        uploadArea.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadArea.classList.add('dragover');
+        });
+        uploadArea.addEventListener('dragleave', (e) => {
+            e.preventDefault();
+            uploadArea.classList.remove('dragover');
+        });
+        uploadArea.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadArea.classList.remove('dragover');
+            const file = e.dataTransfer.files[0];
+            if (file && file.name.endsWith('.docx')) {
+                selectFile(file);
+            } else {
+                showError('请选择.docx格式的Word文档');
+            }
+        });
+
+        fileInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                if (!file.name.endsWith('.docx')) {
+                    showError('请选择.docx格式的Word文档');
+                    return;
+                }
+                selectFile(file);
+            }
+        });
+
+        function selectFile(file) {
+            selectedFile = file;
+            uploadText.textContent = file.name;
+            document.getElementById('actionButtons').style.display = 'flex';
+            hideMessages();
+        }
+
+        function resetAll() {
+            selectedFile = null;
+            parsedData = null;
+            fileInput.value = '';
+            uploadText.textContent = '点击或拖拽上传Word文档';
+            document.getElementById('actionButtons').style.display = 'none';
+            document.getElementById('resultSection').classList.remove('show');
+            document.getElementById('treeSection').classList.remove('show');
+            document.getElementById('exportBtn').style.display = 'none';
+            hideMessages();
+        }
+
+        function showProgress(pct) {
+            document.getElementById('progressBar').style.display = 'block';
+            document.getElementById('progressFill').style.width = pct + '%';
+        }
+
+        function hideProgress() {
+            document.getElementById('progressBar').style.display = 'none';
+        }
+
+        function showError(msg) {
+            document.getElementById('errorBox').textContent = '❌ ' + msg;
+            document.getElementById('errorBox').style.display = 'block';
+            document.getElementById('successBox').style.display = 'none';
+        }
+
+        function showSuccess(msg) {
+            document.getElementById('successBox').textContent = '✅ ' + msg;
+            document.getElementById('successBox').style.display = 'block';
+            document.getElementById('errorBox').style.display = 'none';
+        }
+
+        function hideMessages() {
+            document.getElementById('errorBox').style.display = 'none';
+            document.getElementById('successBox').style.display = 'none';
+        }
+
+        function setLoading(btnId, loading) {
+            const btn = document.getElementById(btnId);
+            if (loading) {
+                btn.disabled = true;
+                btn.dataset.origText = btn.textContent;
+                btn.textContent = '处理中...';
+            } else {
+                btn.disabled = false;
+                btn.textContent = btn.dataset.origText || btn.textContent;
+            }
+        }
+
+        async function getErrorMessage(resp) {
+            try {
+                const text = await resp.text();
+                try {
+                    const json = JSON.parse(text);
+                    return json.message || json.title || json.detail || text;
+                } catch {
+                    return text || '请求失败';
+                }
+            } catch {
+                return '请求失败';
+            }
+        }
+
+        async function parseDocument() {
+            if (!selectedFile) return;
+            hideMessages();
+            showProgress(10);
+            setLoading('parseBtn', true);
+
+            const formData = new FormData();
+            formData.append('file', selectedFile);
+
+            try {
+                const resp = await fetch(API_BASE + '/parse', { method: 'POST', body: formData });
+                showProgress(60);
+                if (!resp.ok) {
+                    throw new Error(await getErrorMessage(resp));
+                }
+                parsedData = await resp.json();
+                showProgress(100);
+                renderExportTable(parsedData.exportData);
+                renderTree(parsedData.titleTree);
+                document.getElementById('resultSection').classList.add('show');
+                document.getElementById('treeSection').classList.add('show');
+                document.getElementById('exportBtn').style.display = 'inline-block';
+                showSuccess('解析成功！共找到 ' + parsedData.exportData.rows.length + ' 条数据');
+            } catch (err) {
+                showError(err.message);
+            } finally {
+                setLoading('parseBtn', false);
+                hideProgress();
+            }
+        }
+
+        async function exportToExcel() {
+            if (!parsedData) return;
+            hideMessages();
+            showProgress(10);
+            setLoading('exportBtn', true);
+
+            try {
+                const resp = await fetch(API_BASE + '/export', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ fileName: selectedFile.name, exportData: parsedData.exportData })
+                });
+                showProgress(60);
+                if (!resp.ok) {
+                    throw new Error(await getErrorMessage(resp));
+                }
+                const blob = await resp.blob();
+                downloadBlob(blob, selectedFile.name.replace('.docx', '.xlsx'));
+                showProgress(100);
+                showSuccess('导出成功！');
+            } catch (err) {
+                showError(err.message);
+            } finally {
+                setLoading('exportBtn', false);
+                hideProgress();
+            }
+        }
+
+        async function parseAndExport() {
+            if (!selectedFile) return;
+            hideMessages();
+            showProgress(10);
+            setLoading('directExportBtn', true);
+
+            const formData = new FormData();
+            formData.append('file', selectedFile);
+
+            try {
+                const resp = await fetch(API_BASE + '/parse-and-export', { method: 'POST', body: formData });
+                showProgress(60);
+                if (!resp.ok) {
+                    throw new Error(await getErrorMessage(resp));
+                }
+                const blob = await resp.blob();
+                downloadBlob(blob, selectedFile.name.replace('.docx', '.xlsx'));
+                showProgress(100);
+                showSuccess('解析并导出成功！');
+            } catch (err) {
+                showError(err.message);
+            } finally {
+                setLoading('directExportBtn', false);
+                hideProgress();
+            }
+        }
+
+        function downloadBlob(blob, filename) {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        function renderExportTable(exportData) {
+            const container = document.getElementById('tableContainer');
+            if (!exportData || !exportData.rows || exportData.rows.length === 0) {
+                container.innerHTML = '<div class="empty-state">📭 暂无数据</div>';
+                return;
+            }
+            const allHeaders = [...(exportData.parentHeaders || []), ...(exportData.dynamicHeaders || [])];
+            let html = '<table><thead><tr>';
+            allHeaders.forEach(h => { html += '<th>' + esc(h) + '</th>'; });
+            html += '</tr></thead><tbody>';
+            exportData.rows.forEach(r => {
+                html += '<tr>';
+                (r.parentValues || []).forEach(v => { html += '<td>' + esc(v) + '</td>'; });
+                (exportData.dynamicHeaders || []).forEach(h => {
+                    const val = (r.dynamicValues || {})[h] || '';
+                    html += '<td>' + esc(val) + '</td>';
+                });
+                html += '</tr>';
+            });
+            html += '</tbody></table>';
+            container.innerHTML = html;
+        }
+
+        function renderTree(nodes) {
+            const container = document.getElementById('treeView');
+            if (!nodes || nodes.length === 0) {
+                container.innerHTML = '<div class="empty-state">🌿 暂无数据</div>';
+                return;
+            }
+            container.innerHTML = buildTreeHtml(nodes);
+        }
+
+        function buildTreeHtml(nodes) {
+            let html = '';
+            nodes.forEach(n => {
+                const indent = '└─'.repeat(n.level - 1);
+                html += '<div class="tree-item">';
+                html += '<div class="tree-title">' + esc(indent + n.title) + '</div>';
+                if (n.content) {
+                    html += '<div class="tree-content">' + esc(n.content) + '</div>';
+                }
+                if (n.children && n.children.length > 0) {
+                    html += '<div class="tree-children">' + buildTreeHtml(n.children) + '</div>';
+                }
+                html += '</div>';
+            });
+            return html;
+        }
+
+        function esc(str) {
+            if (!str) return '';
+            return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        }
+    </script>
+</body>
+</html>
